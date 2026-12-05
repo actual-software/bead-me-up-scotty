@@ -28,6 +28,10 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_BUILD_NUMBER: BUILD_NUMBER,
     NEXT_PUBLIC_BUILD_SHA: BUILD_SHA,
   },
+  // `next dev` refuses HMR and other dev resources to hostnames other than
+  // localhost; let the hostnames Scotty is told to answer (lib/request-guard.ts)
+  // load them too.
+  allowedDevOrigins: (process.env.SCOTTY_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
   // Eleventy is a CLI/Node tool we shell out to at runtime — never bundle it.
   serverExternalPackages: ["@11ty/eleventy"],
   logging: {

@@ -1,0 +1,13 @@
+services:
+  web:
+    # Scotty only answers browsers that address it as localhost or an IP
+    # (lib/request-guard.ts), so allow the portal's hostname, taken from
+    # $PUBLIC_URL at launch. (Amp's supervisor expands ${...} itself, so avoid
+    # shell parameter operators here.)
+    command: >-
+      SCOTTY_ALLOWED_HOSTS="$(echo "$PUBLIC_URL" | cut -d/ -f3)"
+      exec npm run dev -- --hostname 0.0.0.0 --port "$PORT"
+    health: /
+    portal:
+      title: Scotty
+      description: Next.js dev server. Live data comes from the repo's .beads via bd; the Demo project works without one.

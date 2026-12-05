@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb for this repo: the bd (beads) CLI, npm dependencies, and
+# Playwright's Chromium for scripts/test-*.mjs. Idempotent; services live in
+# .amp/services.yaml.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { echo "==> $*"; }
+timed() { local t=$SECONDS; "$@"; echo "    (${*:1:3}: $((SECONDS - t))s)"; }
+
+# Keep in sync with BD_VERSION in the Dockerfile.
+BD_VERSION=1.1.0
+BIN_DIR="$HOME/.local/bin"
+
+install_bd() {
+  if command -v bd >/dev/null && bd version 2>/dev/null | grep -q "$BD_VERSION"; then
+    echo "    bd $BD_VERSION already installed"
+    return
+  fi
+  local arch tmp
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) echo "unsupported architecture: $(uname -m)" >&2; return 1 ;;
+  esac
+  tmp="$(mktemp -d)"
+  curl -fsSL --compressed \
+    "https://github.com/gastownhall/beads/releases/download/v${BD_VERSION}/beads_${BD_VERSION}_linux_${arch}.tar.gz" \
+    | tar -xz -C "$tmp" bd
+  mkdir -p "$BIN_DIR"
+  install -m 0755 "$tmp/bd" "$BIN_DIR/bd"
+  rm -rf "$tmp"
+  "$BIN_DIR/bd" version
+}
+
+install_npm() {
+  # package.json devEngines asks for npm >= 11.9; older npm rewrites
+  # package-lock.json (it drops the "libc" fields). ~/.local/bin precedes
+  # /usr/local/bin on the orb's PATH.
+  local v
+  v="$(npm --version 2>/dev/null)"
+  if [ "$(printf '%s\n' 11.9.0 "$v" | sort -V | head -n1)" = 11.9.0 ]; then
+    echo "    npm $v already installed"
+    return
+  fi
+  npm install --global --prefix "$HOME/.local" --no-audit --no-fund npm@11
+  hash -r
+  npm --version
+}
+
+step "Installing bd $BD_VERSION"
+timed install_bd
+
+step "Installing npm >= 11.9"
+timed install_npm
+
+step "Installing npm dependencies"
+# npm install (not ci) reuses node_modules restored from a stale snapshot; it
+# still follows package-lock.json and leaves it unchanged when it is in sync.
+timed npm install --no-audit --no-fund --prefer-offline
+
+step "Installing Playwright Chromium"
+# The test scripts launch headless, so the headless shell is enough. Skips the
+# download when the pinned revision is already present.
+timed npx --no-install playwright install --only-shell chromium
+
+# The Beads tracker in this repo is local-only (see AGENTS.md). .beads/ is
+# gitignored, so only re-assert the setting when a database exists.
+if [ -d .beads ]; then
+  step "Marking beads database local-only"
+  "$BIN_DIR/bd" config set dolt.local-only true
+fi
+
+step "Done"

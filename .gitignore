@@ -59,6 +59,9 @@ next-env.d.ts
 *.db
 .beads-credential-key
 
+# Amp orb portal links, generated per orb by `amp orb services ensure`.
+.amp/portals/*
+
 # Claude Code git worktrees — transient working copies of the repo, never source.
 # (Other .claude/ files like commands/ and settings.json stay tracked.)
 .claude/worktrees/
