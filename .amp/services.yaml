@@ -1,4 +1,15 @@
 services:
+  beads-db:
+    # Forwards 127.0.0.1:3307 to the shared Actual Work beads database
+    # (dolt sql-server behind Cloudflare Access), so bd here reads and writes
+    # the same issues as every other orb and https://actual-work.truarq.com.
+    # The Access service token comes from the workspace secrets.
+    command: >-
+      TUNNEL_SERVICE_TOKEN_ID="$CF_ACCESS_CLIENT_ID"
+      TUNNEL_SERVICE_TOKEN_SECRET="$CF_ACCESS_CLIENT_SECRET"
+      exec cloudflared access tcp --hostname actual-work-db.truarq.com --url 127.0.0.1:3307
+    port: 3307
+    platforms: [linux]
   web:
     # Scotty only answers browsers that address it as localhost or an IP
     # (lib/request-guard.ts), so allow the portal's hostname, taken from
@@ -10,4 +21,4 @@ services:
     health: /
     portal:
       title: Scotty
-      description: Next.js dev server. Live data comes from the repo's .beads via bd; the Demo project works without one.
+      description: Next.js dev server. Live data comes from the shared Actual Work database via bd; the Demo project works without one.

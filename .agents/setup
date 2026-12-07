@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prepares an Amp orb for this repo: the bd (beads) CLI, npm dependencies, and
+# Prepares an Amp orb for this repo: the bd (beads) CLI and cloudflared for the
+# shared Actual Work database, npm dependencies, and
 # Playwright's Chromium for scripts/test-*.mjs. Idempotent; services live in
 # .amp/services.yaml.
 set -euo pipefail
@@ -10,6 +11,7 @@ timed() { local t=$SECONDS; "$@"; echo "    (${*:1:3}: $((SECONDS - t))s)"; }
 
 # Keep in sync with BD_VERSION in the Dockerfile.
 BD_VERSION=1.1.0
+CLOUDFLARED_VERSION=2026.11.1
 BIN_DIR="$HOME/.local/bin"
 
 install_bd() {
@@ -48,8 +50,47 @@ install_npm() {
   npm --version
 }
 
+install_cloudflared() {
+  if command -v cloudflared >/dev/null && cloudflared --version 2>/dev/null | grep -q "$CLOUDFLARED_VERSION"; then
+    echo "    cloudflared $CLOUDFLARED_VERSION already installed"
+    return
+  fi
+  local arch
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) echo "unsupported architecture: $(uname -m)" >&2; return 1 ;;
+  esac
+  mkdir -p "$BIN_DIR"
+  curl -fsSL -o "$BIN_DIR/cloudflared.tmp" \
+    "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${arch}"
+  chmod 0755 "$BIN_DIR/cloudflared.tmp"
+  mv "$BIN_DIR/cloudflared.tmp" "$BIN_DIR/cloudflared"
+  "$BIN_DIR/cloudflared" --version
+}
+
+# The shared Actual Work beads database. The `cloudflared` service in
+# .amp/services.yaml forwards 127.0.0.1:3307 to it, and the workspace
+# environment (BEADS_DIR, BEADS_DOLT_SERVER_*, BEADS_DOLT_PASSWORD) points bd
+# at that forward. bd needs a .beads directory to start, so give it one that
+# only says "external server"; every connection detail comes from the env.
+write_shared_beads_dir() {
+  local dir="${BEADS_DIR:-$HOME/.beads-shared}"
+  mkdir -p "$dir"
+  chmod 0700 "$dir"
+  printf '%s\n' '{"backend":"dolt","dolt_mode":"server","dolt_database":"actual_work"}' >"$dir/metadata.json"
+  git config --global beads.role maintainer
+  echo "    $dir"
+}
+
 step "Installing bd $BD_VERSION"
 timed install_bd
+
+step "Installing cloudflared $CLOUDFLARED_VERSION"
+timed install_cloudflared
+
+step "Pointing bd at the shared Actual Work database"
+write_shared_beads_dir
 
 step "Installing npm >= 11.9"
 timed install_npm
