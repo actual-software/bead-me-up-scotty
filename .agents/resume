@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs on every orb start and wake. Keep it fast.
+set -euo pipefail
+# Forward 127.0.0.1:3307 to the shared Actual Work beads database (actual-work-db.truarq.com, behind
+# Cloudflare Access) so bd works whether or not anyone starts .amp/services.yaml. The loop restarts
+# cloudflared if it exits; the port check keeps a wake from starting a second one.
+if [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && command -v cloudflared >/dev/null \
+  && ! (exec 3<>/dev/tcp/127.0.0.1/3307) 2>/dev/null; then
+  mkdir -p "$HOME/.cache/amp/logs"
+  TUNNEL_SERVICE_TOKEN_ID="$CF_ACCESS_CLIENT_ID" TUNNEL_SERVICE_TOKEN_SECRET="$CF_ACCESS_CLIENT_SECRET" \
+    setsid nohup bash -c 'while :; do cloudflared access tcp --hostname actual-work-db.truarq.com --url 127.0.0.1:3307; sleep 5; done' \
+    >"$HOME/.cache/amp/logs/beads-db.log" 2>&1 </dev/null &
+fi

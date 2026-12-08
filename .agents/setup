@@ -69,8 +69,8 @@ install_cloudflared() {
   "$BIN_DIR/cloudflared" --version
 }
 
-# The shared Actual Work beads database. The `cloudflared` service in
-# .amp/services.yaml forwards 127.0.0.1:3307 to it, and the workspace
+# The shared Actual Work beads database. .agents/resume forwards
+# 127.0.0.1:3307 to it through Cloudflare Access, and the workspace
 # environment (BEADS_DIR, BEADS_DOLT_SERVER_*, BEADS_DOLT_PASSWORD) points bd
 # at that forward. bd needs a .beads directory to start, so give it one that
 # only says "external server"; every connection detail comes from the env.
@@ -79,6 +79,9 @@ write_shared_beads_dir() {
   mkdir -p "$dir"
   chmod 0700 "$dir"
   printf '%s\n' '{"backend":"dolt","dolt_mode":"server","dolt_database":"actual_work"}' >"$dir/metadata.json"
+  # The bd user may not register Dolt backups on the shared server; the
+  # server backs itself up nightly.
+  printf '%s\n' 'backup.enabled: false' >"$dir/config.yaml"
   git config --global beads.role maintainer
   echo "    $dir"
 }
