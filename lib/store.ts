@@ -1,6 +1,6 @@
 import "server-only";
 import type { Bead, CreateInput, UpdateInput, DepType } from "./schema";
-import { getProject, touchProject, DEMO_PROJECT, ConfigError } from "./config";
+import { getProject, touchProject, DEMO_PROJECT, ConfigError, demoEnabled } from "./config";
 import { createBdStore, isBdAvailable } from "./bd";
 import { demoStore } from "./demo-store";
 
@@ -40,11 +40,11 @@ export interface BeadsStore {
   doctor(): Promise<DoctorInfo>;
 }
 
-// One store per project id. Demo always maps to the shared in-memory store.
+// One store per project id. Demo maps to the shared in-memory store unless hidden.
 const stores = new Map<string, BeadsStore>();
 
 export async function getStore(projectId: string): Promise<BeadsStore> {
-  if (projectId === DEMO_PROJECT.id) return demoStore;
+  if (projectId === DEMO_PROJECT.id && demoEnabled()) return demoStore;
 
   const cached = stores.get(projectId);
   if (cached) return cached;

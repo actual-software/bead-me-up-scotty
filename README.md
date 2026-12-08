@@ -186,6 +186,9 @@ Set `SCOTTY_LANE_PREFIX=ctx:` to enable lane filters from labels such as
 `ctx:frontend`. Without a prefix, lane filters are hidden. If a selected lane
 vanishes during a live refresh, Focus shows all lanes again.
 
+Set `SCOTTY_HIDE_DEMO=1` (or `true`) to remove the built-in Demo project, for
+example when Scotty is a shared team tracker.
+
 ### Read-only viewing
 
 Enable **Read-only mode** in Settings to monitor progress without editing beads.

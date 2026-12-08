@@ -52,6 +52,12 @@ export const DEMO_PROJECT = {
 } as const;
 export type DemoProject = typeof DEMO_PROJECT;
 
+/** SCOTTY_HIDE_DEMO=1 (or true) removes the demo project, e.g. on a shared team tracker. */
+export function demoEnabled(): boolean {
+  const v = process.env.SCOTTY_HIDE_DEMO;
+  return !(v === "1" || v === "true");
+}
+
 export class ConfigError extends Error {
   code: string;
   constructor(message: string, code: string) {
@@ -321,7 +327,7 @@ export function listProjects(): ProjectEntry[] {
 }
 
 export function getProject(id: string): ProjectEntry | DemoProject | undefined {
-  if (id === DEMO_PROJECT.id) return DEMO_PROJECT;
+  if (id === DEMO_PROJECT.id) return demoEnabled() ? DEMO_PROJECT : undefined;
   return getConfig().projects.find((p) => p.id === id);
 }
 
