@@ -2,6 +2,7 @@
 import * as React from "react";
 import { Icon } from "@/components/icons";
 import { useTheme } from "@/components/theme-provider";
+import { BrandMark, useBranding } from "@/components/branding";
 import { useApp, type View } from "@/components/app-context";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import {
@@ -59,6 +60,7 @@ export function Sidebar({
 }) {
   const { mode, toggle } = useTheme();
   const { meta, beads, index } = useApp();
+  const brand = useBranding();
   const actor = meta?.humanActor ?? "you";
   const epicCount = beads.filter((b) => b.issue_type === "epic").length;
   // "Needs You" = agent-flagged beads (bd human) + ready human-approval gates.
@@ -78,14 +80,9 @@ export function Sidebar({
     >
       {!mobile && <ResizeHandle label="Resize sidebar" onPointerDown={startResize} className="right-0" />}
       <div className="flex items-center gap-[10px] px-2 pb-[18px] pt-1">
-        <div
-          className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-[9px] text-white"
-          style={{ background: "var(--brand)", boxShadow: "0 2px 8px -2px var(--brand)" }}
-        >
-          <Icon name="logo" size={17} />
-        </div>
+        <BrandMark size={30} radius={9} iconSize={17} />
         <div className="text-sm font-[650] leading-[1.15] tracking-[-.01em]">
-          Bead Me Up Scotty
+          {brand.name ?? "Bead Me Up Scotty"}
         </div>
       </div>
 
@@ -147,6 +144,7 @@ export function Sidebar({
             </div>
           </div>
         )}
+        {brand.issueMenu && (
         <DropdownMenu>
           <DropdownMenuTrigger className="flex w-full items-center gap-[10px] rounded-[9px] border border-border bg-[var(--surface)] px-[10px] py-2 text-left text-[12.5px] font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] focus:outline-none">
             <Icon name="bug" size={16} className="flex-shrink-0" />
@@ -165,6 +163,7 @@ export function Sidebar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
 
         <div className="flex items-center gap-2 px-1">
           <div

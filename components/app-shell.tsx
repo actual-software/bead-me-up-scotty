@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { useBranding } from "@/components/branding";
 import { toast } from "sonner";
 import { type BeadType } from "@/lib/schema";
 import Link from "next/link";
@@ -32,6 +33,7 @@ import { useNotificationActivation } from "@/hooks/use-notifications";
 import { Menu } from "lucide-react";
 
 export function AppShell({ projectId }: { projectId: string }) {
+  const brand = useBranding();
   const [view, setView] = useLastView();
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const { toggle: toggleTheme } = useTheme();
@@ -248,7 +250,7 @@ export function AppShell({ projectId }: { projectId: string }) {
             </SheetContent>
           </Sheet>
           <div className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--text)]">
-            Bead Me Up Scotty
+            {brand.name ?? "Bead Me Up Scotty"}
           </div>
         </div>
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -266,7 +268,7 @@ export function AppShell({ projectId }: { projectId: string }) {
                 <p className="text-sm font-medium text-destructive">Couldn’t open this project</p>
                 <p className="mt-2 text-sm text-muted-foreground">{errorMessage}</p>
                 <Link
-                  href="/"
+                  href="/?all=1"
                   className="mt-4 inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
                 >
                   ← Back to projects

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Plus, Trash2, FlaskConical, FolderGit2, Loader2 } from "lucide-react";
 import { Icon } from "@/components/icons";
 import { useTheme } from "@/components/theme-provider";
+import { BrandMark, useBranding } from "@/components/branding";
 import { useProjects } from "@/hooks/use-projects";
 import { FolderBrowserModal } from "@/components/folder-browser-modal";
 import { api, type ProjectInfo } from "@/lib/api-client";
@@ -14,6 +15,7 @@ export function Launcher() {
   const { data, isLoading } = useProjects();
   const [addOpen, setAddOpen] = React.useState(false);
   const { mode, toggle } = useTheme();
+  const brand = useBranding();
 
   const projects = data?.projects ?? [];
   const demo = projects.find((p) => p.id === "demo");
@@ -22,14 +24,9 @@ export function Launcher() {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-background text-foreground">
       <header className="flex items-center gap-[12px] border-b border-border p-[20px_28px]">
-        <div
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-white"
-          style={{ background: "var(--brand)", boxShadow: "0 2px 8px -2px var(--brand)" }}
-        >
-          <Icon name="logo" size={19} />
-        </div>
+        <BrandMark size={34} radius={10} iconSize={19} />
         <div className="flex-1 leading-[1.15]">
-          <div className="text-[16px] font-[680] tracking-[-.01em]">Bead Me Up, Scotty</div>
+          <div className="text-[16px] font-[680] tracking-[-.01em]">{brand.name ?? "Bead Me Up, Scotty"}</div>
           <div className="text-[12px] text-[var(--text-3)]">
             Choose a beads project to view and manage
           </div>

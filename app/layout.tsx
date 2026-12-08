@@ -2,17 +2,29 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
-import { APP_TITLE } from "@/lib/app-title";
+import { connection } from "next/server";
+import { appTitle } from "@/lib/app-title";
+import { getBranding } from "@/lib/branding";
+import { BrandingProvider } from "@/components/branding";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
-export const metadata: Metadata = {
-  title: APP_TITLE,
-  description: "A local web UI for the beads (bd) issue tracker",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Branding comes from launch-time env vars, so read it per request.
+  await connection();
+  return {
+    title: appTitle(getBranding().name),
+    description: "A local web UI for the beads (bd) issue tracker",
+  };
+}
 
-export default function RootLayout({
+async function branding() {
+  await connection();
+  return getBranding();
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -22,7 +34,9 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="h-full">
-        <Providers>{children}</Providers>
+        <BrandingProvider value={await branding()}>
+          <Providers>{children}</Providers>
+        </BrandingProvider>
       </body>
     </html>
   );

@@ -189,6 +189,16 @@ vanishes during a live refresh, Focus shows all lanes again.
 Set `SCOTTY_HIDE_DEMO=1` (or `true`) to remove the built-in Demo project, for
 example when Scotty is a shared team tracker.
 
+A shared deployment can also set:
+
+- `SCOTTY_DEFAULT_PROJECT=<project id>` to open that project instead of the
+  project list. **All projects** still shows the list.
+- `SCOTTY_BRAND_NAME` to replace "Bead Me Up Scotty" in the header and tab title.
+- `SCOTTY_BRAND_LOGO=/path/to/logo.png` to replace the logo (PNG, JPEG, WebP, GIF
+  or SVG).
+- `SCOTTY_HIDE_ISSUE_MENU=1` to remove the sidebar's **Report / request** menu,
+  which opens issues on Scotty's GitHub repository.
+
 ### Read-only viewing
 
 Enable **Read-only mode** in Settings to monitor progress without editing beads.

@@ -95,7 +95,7 @@ export function ProjectSwitcher({
             <Plus size={14} />
             <span>Add project…</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => { onNavigate?.(); router.push("/"); }}>
+          <DropdownMenuItem onClick={() => { onNavigate?.(); router.push("/?all=1"); }}>
             <LayoutGrid size={14} />
             <span>All projects</span>
           </DropdownMenuItem>

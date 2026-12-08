@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AppShell } from "@/components/app-shell";
 import { projectTitle } from "@/lib/app-title";
 import { getProject } from "@/lib/config";
+import { getBranding } from "@/lib/branding";
 
 type Props = {
   params: Promise<{ projectId: string }>;
@@ -12,7 +13,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { projectId } = await params;
   const project = getProject(projectId);
 
-  return project ? { title: projectTitle(project.name) } : {};
+  return project ? { title: projectTitle(project.name, getBranding().name) } : {};
 }
 
 export default async function ProjectPage({ params }: Props) {
