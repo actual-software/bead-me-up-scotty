@@ -83,6 +83,7 @@ write_shared_beads_dir() {
   # server backs itself up nightly.
   printf '%s\n' 'backup.enabled: false' >"$dir/config.yaml"
   git config --global beads.role maintainer
+  "$BIN_DIR/bd" metrics off >/dev/null
   echo "    $dir"
 }
 
