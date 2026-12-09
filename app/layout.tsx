@@ -13,9 +13,20 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export async function generateMetadata(): Promise<Metadata> {
   // Branding comes from launch-time env vars, so read it per request.
   await connection();
+  const brand = getBranding();
   return {
-    title: appTitle(getBranding().name),
+    title: appTitle(brand.name),
     description: "A local web UI for the beads (bd) issue tracker",
+    // Bump the ?v= when the brand logo changes; browsers cache favicons hard.
+    icons: brand.hasLogo
+      ? { icon: "/api/brand/logo?v=2", apple: "/api/brand/logo?v=2" }
+      : {
+          icon: [
+            { url: "/favicon.ico", sizes: "48x48" },
+            { url: "/icon.svg", type: "image/svg+xml" },
+          ],
+          apple: "/apple-icon.png",
+        },
   };
 }
 
