@@ -1,5 +1,5 @@
 // Board epic level: epics as cards with a child rollup and due date, children kept off that
-// level, drags still writing status, and the due date editable in the detail panel. Uses only intercepted demo fixtures; no project data is
+// level, drags still writing status, and the due date and notes editable in the detail panel. Uses only intercepted demo fixtures; no project data is
 // read or written.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -22,7 +22,7 @@ const bead = (id, status, issue_type, extra = {}) => ({
 const childOf = (parent) => ({ dependencies: [{ type: "parent-child", depends_on_id: parent }] });
 
 const beads = [
-  bead("epic-a", "open", "epic", { due_at: "2026-03-14T00:00:00Z" }),
+  bead("epic-a", "open", "epic", { due_at: "2026-03-14T00:00:00Z", notes: "**2026-03-01** kickoff" }),
   bead("epic-b", "in_progress", "epic"),
   bead("kid-done", "closed", "task", childOf("epic-a")),
   bead("kid-open", "open", "bug", childOf("epic-a")),
@@ -63,6 +63,7 @@ try {
       const body = request.postDataJSON();
       patches.push({ id: target?.id, body });
       if (target && body.due !== undefined) target.due_at = body.due ? `${body.due}T00:00:00Z` : null;
+      if (target) Object.assign(target, body.notes !== undefined ? { notes: body.notes } : {}, body.title ? { title: body.title } : {});
     }
     return route.fulfill({ json: target ?? {} });
   });
@@ -104,12 +105,29 @@ try {
   assert.equal(writes[0].body.status, "in_progress", "dropping an epic on In Progress sets in_progress");
 
   // The detail panel shows the due day and writes a new one as YYYY-MM-DD.
-  await card("epic-a").getByText("Level epic-a").click();
+  await page.goto(`${base}/p/demo?view=board&level=epics&bead=epic-a`);
   const due = page.getByLabel("Due date");
   assert.equal(await due.inputValue(), "2026-03-14", "the detail panel shows the stored due day");
   await due.fill("2026-04-01");
   await page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
   assert.deepEqual(patches.at(-1), { id: "epic-a", body: { due: "2026-04-01" } }, "editing the due date sends only that day");
+
+  // Notes save with the description, and only when they changed: others append daily updates.
+  const edit = page.getByTitle("Edit title, description & notes");
+  const saveAndWait = async () => {
+    const saved = page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await saved;
+  };
+  await edit.click();
+  assert.equal(await page.getByLabel("Notes").inputValue(), "**2026-03-01** kickoff", "the notes editor starts from the saved notes");
+  await page.getByLabel("Notes").fill("**2026-03-01** kickoff\n\n**2026-03-02** scoped");
+  await saveAndWait();
+  assert.equal(patches.at(-1).body.notes, "**2026-03-01** kickoff\n\n**2026-03-02** scoped", "edited notes are saved");
+  await page.getByText("scoped").waitFor();
+  await edit.click();
+  await saveAndWait();
+  assert.equal("notes" in patches.at(-1).body, false, "unchanged notes are not resent");
   await page.keyboard.press("Escape");
 
   // The work-item level is the board as before: no epics, every other item.
@@ -120,7 +138,7 @@ try {
   assert.match(page.url(), /level=items/, "the level is kept in the URL");
 
   assert.deepEqual(errors, [], "no page errors");
-  console.log("PASS: epic level shows epics with rollup and due date, keeps children off, drags write status, and the detail panel edits the due date");
+  console.log("PASS: epic level shows epics with rollup and due date, keeps children off, drags write status, and the detail panel edits the due date and notes");
 } finally {
   await browser.close();
 }

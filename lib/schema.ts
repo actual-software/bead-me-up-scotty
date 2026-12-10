@@ -167,6 +167,7 @@ export type CreateInput = z.infer<typeof createInputSchema>;
 export const updateInputSchema = z.object({
   title: z.string().min(1).max(500).optional(),
   description: z.string().optional(),
+  notes: z.string().optional(),
   status: z.enum(BEAD_STATUSES).optional(),
   priority: z.coerce.number().int().min(0).max(4).optional(),
   issue_type: z.enum(BEAD_TYPES).optional(),

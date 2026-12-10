@@ -287,6 +287,7 @@ function DrawerBody({
   const [previewEdit, setPreviewEdit] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState(bead.title);
   const [descDraft, setDescDraft] = React.useState(bead.description ?? "");
+  const [notesDraft, setNotesDraft] = React.useState(bead.notes ?? "");
   const progress = checklistProgress(bead.description);
   const descRef = React.useRef<HTMLTextAreaElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
@@ -301,7 +302,10 @@ function DrawerBody({
   });
 
   const unsaved =
-    (editing && (titleDraft !== bead.title || descDraft !== (bead.description ?? ""))) ||
+    (editing &&
+      (titleDraft !== bead.title ||
+        descDraft !== (bead.description ?? "") ||
+        notesDraft !== (bead.notes ?? ""))) ||
     [draft, closeDraft, gateReason].some((text) => text.trim() !== "");
   React.useEffect(() => {
     dirtyRef.current = unsaved;
@@ -314,6 +318,7 @@ function DrawerBody({
     if (readOnly) return;
     setTitleDraft(bead.title);
     setDescDraft(bead.description ?? "");
+    setNotesDraft(bead.notes ?? "");
     setEditing(true);
   };
   const cancelEdit = () => setEditing(false);
@@ -322,7 +327,16 @@ function DrawerBody({
     const t = titleDraft.trim();
     if (!t) return;
     update.mutate(
-      { id: bead.id, patch: { title: t, description: descDraft } },
+      {
+        id: bead.id,
+        // Notes only when changed: others append daily updates, and resending an
+        // old copy would drop theirs.
+        patch: {
+          title: t,
+          description: descDraft,
+          ...(notesDraft !== (bead.notes ?? "") ? { notes: notesDraft } : {}),
+        },
+      },
       { onSuccess: () => setEditing(false) },
     );
   };
@@ -431,7 +445,7 @@ function DrawerBody({
         </IconBtn>
         {!readOnly && (
           <IconBtn
-            title={editing ? "Stop editing" : "Edit title & description"}
+            title={editing ? "Stop editing" : "Edit title, description & notes"}
             onClick={editing ? cancelEdit : startEdit}
           >
             <Icon name="pencil" size={15} />
@@ -1009,15 +1023,36 @@ function DrawerBody({
           </Section>
         )}
 
-        {notes && (
+        {editing && !readOnly ? (
           <Section>
             <Header icon="list" label="Notes" />
-            <DescriptionContent
-              text={notes}
-              projectId={projectId}
-              className={detailContentClass}
+            <textarea
+              aria-label="Notes"
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (isSubmitKey(e)) {
+                  e.preventDefault();
+                  saveEdit();
+                }
+              }}
+              rows={8}
+              placeholder="Updates, decisions, context… (Markdown)"
+              className="w-full resize-y rounded-[10px] border border-border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text)] outline-none focus:border-[var(--brand)]"
             />
+            <div className="mt-1 text-[11.5px] text-[var(--text-3)]">Saved with the description above.</div>
           </Section>
+        ) : (
+          notes && (
+            <Section>
+              <Header icon="list" label="Notes" />
+              <DescriptionContent
+                text={notes}
+                projectId={projectId}
+                className={detailContentClass}
+              />
+            </Section>
+          )
         )}
 
         {closeReason && (

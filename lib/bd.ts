@@ -205,6 +205,7 @@ export function createBdStore(repoPath: string): BeadsStore {
         const args = ["update", id];
         if (patch.title !== undefined) args.push("--title", patch.title);
         if (patch.description !== undefined) args.push("--description", patch.description);
+        if (patch.notes !== undefined) args.push("--notes", patch.notes);
         if (patch.status !== undefined) args.push("-s", patch.status);
         if (patch.priority !== undefined) args.push("--priority", String(patch.priority));
         if (patch.issue_type !== undefined) args.push("-t", patch.issue_type);
