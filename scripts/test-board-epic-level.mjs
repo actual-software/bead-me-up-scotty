@@ -112,28 +112,52 @@ try {
   await page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
   assert.deepEqual(patches.at(-1), { id: "epic-a", body: { due: "2026-04-01" } }, "editing the due date sends only that day");
 
-  // Clicking a field edits it in place, and Save writes only that field: notes others
-  // appended to meanwhile are never overwritten by an edit to another field.
+  // Clicking rendered notes edits them with the cursor where the click landed, and
+  // typing saves after a pause, sending only that field: notes others appended to
+  // meanwhile are never overwritten by an edit to another field.
   const panel = page.getByRole("dialog");
+  const patchCount = () => patches.filter((p) => p.id === "epic-a").length;
   const patched = () =>
     page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
-  await panel.getByText("kickoff").click();
+  // Click between "kick" and "off"; the rendered text lacks the ** around the date.
+  const point = await panel.getByText("kickoff").evaluate((el) => {
+    const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes("kickoff"));
+    const at = text.textContent.indexOf("kickoff") + 4;
+    const range = document.createRange();
+    range.setStart(text, at - 1);
+    range.setEnd(text, at + 1);
+    const r = range.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
   const notes = page.getByLabel("Notes");
   assert.equal(await notes.inputValue(), "**2026-03-01** kickoff", "clicking the notes opens them for editing");
-  await notes.fill("**2026-03-01** kickoff\n\n**2026-03-02** scoped");
+  assert.equal(await notes.evaluate((el) => el === document.activeElement && el.selectionStart), "**2026-03-01** kick".length,
+    "the cursor lands where the notes were clicked");
+  const before = patchCount();
   let saved = patched();
-  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await page.keyboard.type("-");
+  await page.keyboard.type("ed");
   await saved;
-  assert.deepEqual(patches.at(-1).body, { notes: "**2026-03-01** kickoff\n\n**2026-03-02** scoped" }, "saving notes sends only the notes");
-  await panel.getByText("scoped").waitFor();
+  assert.deepEqual(patches.at(-1).body, { notes: "**2026-03-01** kick-edoff" }, "typing saves only the notes, at the cursor");
+  await page.waitForTimeout(1200);
+  assert.equal(patchCount() - before, 1, "a burst of typing saves once");
 
-  await panel.getByRole("heading", { name: "Level epic-a" }).click();
+  // The title is always a text box; Enter saves it right away.
   await page.getByLabel("Title").fill("Renamed epic");
   saved = patched();
   await page.getByLabel("Title").press("Enter");
   await saved;
   assert.deepEqual(patches.at(-1).body, { title: "Renamed epic" }, "saving the title sends only the title");
+
+  // Closing the panel mid-pause still saves what was typed.
+  await panel.getByText("kick-edoff").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  saved = patched();
   await page.keyboard.press("Escape");
+  await saved;
+  assert.deepEqual(patches.at(-1).body, { notes: "**2026-03-01** kick-edoff!" }, "closing saves pending typing");
 
   // The work-item level is the board as before: no epics, every other item.
   await page.getByRole("button", { name: "Work items", exact: true }).click();

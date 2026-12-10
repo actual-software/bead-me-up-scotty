@@ -126,6 +126,29 @@ export function useUpdateBead() {
   );
 }
 
+/** Saves text the user is typing: shows it on the board right away, toasts
+ *  only on failure (rolling the cache back), so saving every pause stays quiet. */
+export function useAutosaveBead() {
+  const { projectId } = useApp();
+  const qc = useQueryClient();
+  const KEY = beadsKey(projectId);
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Pick<UpdateInput, "title" | "description" | "notes"> }) =>
+      api.update(projectId, id, patch),
+    onMutate: async ({ id, patch }) => {
+      await qc.cancelQueries({ queryKey: KEY });
+      const prev = qc.getQueryData<BeadsResponse>(KEY);
+      qc.setQueryData<BeadsResponse>(KEY, (p) => patchCache(p, id, patch));
+      return { prev };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(KEY, ctx.prev);
+      toastError(err);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
 export function useDeleteBead() {
   const { projectId } = useApp();
   const qc = useQueryClient();

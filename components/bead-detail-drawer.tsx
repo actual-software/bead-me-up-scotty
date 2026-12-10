@@ -25,6 +25,7 @@ import { ReviewLinkChips } from "@/components/review-link-chips";
 import { reviewLinks } from "@/lib/review-links";
 import {
   useUpdateBead,
+  useAutosaveBead,
   useSetStatus,
   useAddComment,
   useRemoveDep,
@@ -79,6 +80,86 @@ type EditField = "title" | "description" | "notes";
 /** Hover hint on a field that edits in place when clicked. */
 const editableClass =
   "cursor-text rounded-[10px] transition-shadow hover:ring-1 hover:ring-[var(--brand)]/50";
+
+/** Pause in typing after which an edited field saves. */
+const AUTOSAVE_MS = 800;
+
+/** Sizes a text box to its content, keeping the panel's scroll position. */
+function fitHeight(ta: HTMLTextAreaElement) {
+  const scroller = ta.closest(".bd-scroll");
+  const top = scroller?.scrollTop ?? 0;
+  ta.style.height = "auto";
+  ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
+  if (scroller) scroller.scrollTop = top;
+}
+
+/** Focuses a freshly shown text box with the cursor at `offset`, scrolling the
+ *  panel so that line sits at `clientY`, where the user clicked. */
+function placeCaret(ta: HTMLTextAreaElement, offset: number, clientY: number) {
+  const scroller = ta.closest(".bd-scroll");
+  const top = scroller?.scrollTop ?? 0;
+  // A text box holding only the text before the cursor is as tall as the
+  // cursor's line is low.
+  const value = ta.value;
+  const height = ta.style.height;
+  ta.style.height = "0px";
+  ta.value = value.slice(0, offset);
+  const prefixHeight = ta.scrollHeight;
+  ta.value = value;
+  ta.style.height = height;
+  const style = getComputedStyle(ta);
+  const caretY =
+    ta.getBoundingClientRect().top +
+    prefixHeight -
+    parseFloat(style.paddingBottom) -
+    parseFloat(style.lineHeight) / 2;
+  if (scroller) scroller.scrollTop = top + caretY - clientY;
+  ta.focus({ preventScroll: true });
+  ta.setSelectionRange(offset, offset);
+}
+
+/** Maps a click on rendered Markdown inside `root` to an offset in `source`:
+ *  finds the rendered text right after the click in the source, choosing the
+ *  match nearest the click's proportional position. */
+function sourceOffsetAt(root: HTMLElement, x: number, y: number, source: string): number {
+  let node: Node | null = null;
+  let offset = 0;
+  if ("caretPositionFromPoint" in document) {
+    const pos = document.caretPositionFromPoint(x, y);
+    node = pos?.offsetNode ?? null;
+    offset = pos?.offset ?? 0;
+  } else if ("caretRangeFromPoint" in document) {
+    const range = (document as Document).caretRangeFromPoint(x, y);
+    node = range?.startContainer ?? null;
+    offset = range?.startOffset ?? 0;
+  }
+  if (!node || !root.contains(node)) return source.length;
+  const range = document.createRange();
+  range.selectNodeContents(root);
+  range.setEnd(node, offset);
+  const at = range.toString().length;
+  const text = root.textContent ?? "";
+  const estimate = Math.round(text.length ? (at / text.length) * source.length : source.length);
+  const nearest = (needle: string, shift: number) => {
+    let best = -1;
+    for (let i = source.indexOf(needle); i !== -1; i = source.indexOf(needle, i + 1)) {
+      if (best === -1 || Math.abs(i + shift - estimate) < Math.abs(best + shift - estimate)) best = i;
+    }
+    return best === -1 ? -1 : best + shift;
+  };
+  // Shorten the snippet until it no longer spans Markdown syntax.
+  const after = text.slice(at, at + 24);
+  for (let n = after.length; n >= 3; n--) {
+    const found = nearest(after.slice(0, n), 0);
+    if (found !== -1) return found;
+  }
+  const before = text.slice(Math.max(0, at - 24), at);
+  for (let n = before.length; n >= 3; n--) {
+    const found = nearest(before.slice(-n), n);
+    if (found !== -1) return found;
+  }
+  return Math.min(estimate, source.length);
+}
 
 type DisplayedBlockingDepType = Exclude<BlockingDepType, "parent-child">;
 
@@ -279,12 +360,11 @@ function DrawerBody({
     if (closing) closeRef.current?.focus();
   }, [closing]);
 
-  // Inline edit of title + description (with image drop/paste on the textarea).
-  // Which text field is being edited; each saves on its own. Clicking a field
-  // starts editing it, and the "e" shortcut starts with the title.
-  const [editing, setEditing] = React.useState<EditField | null>(
-    !readOnly && initialAction === "edit" ? "title" : null,
-  );
+  // Title, description and notes edit in place and save themselves: the title
+  // is always a text box, and clicking rendered description or notes swaps in a
+  // text box with the cursor where the click landed. Each field saves after a
+  // pause in typing, when focus leaves it, and when the panel closes.
+  const [editing, setEditing] = React.useState<EditField | null>(null);
   const [previousReadOnly, setPreviousReadOnly] = React.useState(readOnly);
   if (previousReadOnly !== readOnly) {
     setPreviousReadOnly(readOnly);
@@ -298,8 +378,57 @@ function DrawerBody({
   const [descDraft, setDescDraft] = React.useState(bead.description ?? "");
   const [notesDraft, setNotesDraft] = React.useState(bead.notes ?? "");
   const progress = checklistProgress(bead.description);
+  const titleRef = React.useRef<HTMLTextAreaElement>(null);
   const descRef = React.useRef<HTMLTextAreaElement>(null);
+  const notesRef = React.useRef<HTMLTextAreaElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
+
+  const autosave = useAutosaveBead();
+  // Last value sent per field, so an unchanged field is never re-sent.
+  const savedRef = React.useRef<Record<EditField, string>>({ title: "", description: "", notes: "" });
+  const saveTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pendingSave = React.useRef<(() => void) | null>(null);
+  const flushSave = () => {
+    clearTimeout(saveTimer.current);
+    const save = pendingSave.current;
+    pendingSave.current = null;
+    save?.();
+  };
+  // Sends only the edited field, so a stale copy of another field (say, notes
+  // someone appended to meanwhile) is never written back.
+  const queueSave = (field: EditField, value: string) => {
+    if (readOnly) return;
+    const id = bead.id;
+    clearTimeout(saveTimer.current);
+    pendingSave.current = () => {
+      const next = field === "title" ? value.trim() : value;
+      if ((field === "title" && !next) || next === savedRef.current[field]) return;
+      savedRef.current[field] = next;
+      autosave.mutate({ id, patch: { [field]: next } });
+    };
+    saveTimer.current = setTimeout(flushSave, AUTOSAVE_MS);
+  };
+  React.useEffect(
+    () => () => {
+      clearTimeout(saveTimer.current);
+      pendingSave.current?.();
+    },
+    [],
+  );
+  const changeTitle = (v: string) => {
+    const next = v.replace(/\n/g, " ");
+    setTitleDraft(next);
+    queueSave("title", next);
+  };
+  const changeDesc = (v: string) => {
+    setDescDraft(v);
+    queueSave("description", v);
+  };
+  const changeNotes = (v: string) => {
+    setNotesDraft(v);
+    queueSave("notes", v);
+  };
+
   const drop = useImageDrop({
     projectId,
     beadId: bead.id,
@@ -307,14 +436,10 @@ function DrawerBody({
     disabledMessage: "Attachments aren't available for the Demo project.",
     textareaRef: descRef,
     value: descDraft,
-    onChange: setDescDraft,
+    onChange: changeDesc,
   });
 
-  const unsaved =
-    (editing === "title" && titleDraft !== bead.title) ||
-    (editing === "description" && descDraft !== (bead.description ?? "")) ||
-    (editing === "notes" && notesDraft !== (bead.notes ?? "")) ||
-    [draft, closeDraft, gateReason].some((text) => text.trim() !== "");
+  const unsaved = [draft, closeDraft, gateReason].some((text) => text.trim() !== "");
   React.useEffect(() => {
     dirtyRef.current = unsaved;
     return () => {
@@ -324,38 +449,52 @@ function DrawerBody({
 
   const startEdit = (field: EditField) => {
     if (readOnly || editing === field) return;
-    setTitleDraft(bead.title);
-    setDescDraft(bead.description ?? "");
-    setNotesDraft(bead.notes ?? "");
+    flushSave();
+    const current = field === "title" ? bead.title : (bead[field] ?? "");
+    savedRef.current[field] = current;
+    if (field === "title") setTitleDraft(current);
+    else if (field === "description") setDescDraft(current);
+    else setNotesDraft(current);
     setPreviewEdit(false);
     setEditing(field);
   };
-  /** Click handler for a rendered field: edit it, unless the click was on a link
-   *  or checkbox inside it, or ended a text selection. */
-  const editOnClick = (field: EditField) => (e: React.MouseEvent) => {
+  const stopEdit = (field: EditField) => {
+    flushSave();
+    setEditing((cur) => (cur === field ? null : cur));
+  };
+  /** Leaves a field once focus moves outside it, but not when the whole window
+   *  loses focus (such as the image file picker opening). */
+  const stopOnBlur = (field: EditField, e: React.FocusEvent<HTMLElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null) || !document.hasFocus()) return;
+    stopEdit(field);
+  };
+  // Where the click that opened a Markdown field landed: the matching offset in
+  // its source, and the screen y to keep that line under the pointer.
+  const caretRef = React.useRef<{ offset: number; clickY: number } | null>(null);
+  /** Click handler for rendered description or notes: edit it with the cursor at
+   *  the click, unless the click was on a link or checkbox inside it, or ended
+   *  a text selection. */
+  const editAtClick = (field: "description" | "notes", e: React.MouseEvent<HTMLElement>) => {
     if ((e.target as HTMLElement).closest("a,button,input,label,summary")) return;
     if (window.getSelection()?.toString()) return;
+    const source = bead[field] ?? "";
+    caretRef.current = {
+      offset: source ? sourceOffsetAt(e.currentTarget, e.clientX, e.clientY, source) : 0,
+      clickY: e.clientY,
+    };
     startEdit(field);
   };
-  const cancelEdit = () => setEditing(null);
-  // Saves only the field being edited, so a stale copy of another field (say,
-  // notes someone appended to meanwhile) is never written back.
-  const saveEdit = () => {
-    if (readOnly || !editing) return;
-    const patch =
-      editing === "title"
-        ? { title: titleDraft.trim() }
-        : editing === "description"
-          ? { description: descDraft }
-          : { notes: notesDraft };
-    if (editing === "title" && !patch.title) return cancelEdit();
-    const unchanged =
-      editing === "title" ? patch.title === bead.title
-        : editing === "description" ? descDraft === (bead.description ?? "")
-          : notesDraft === (bead.notes ?? "");
-    if (unchanged) return cancelEdit();
-    update.mutate({ id: bead.id, patch }, { onSuccess: () => setEditing(null) });
-  };
+  // Text boxes grow with their text instead of scrolling inside the panel.
+  React.useLayoutEffect(() => {
+    for (const el of [titleRef.current, descRef.current, notesRef.current]) if (el) fitHeight(el);
+  });
+  React.useLayoutEffect(() => {
+    const ta = editing === "description" ? descRef.current : editing === "notes" ? notesRef.current : null;
+    const caret = caretRef.current;
+    caretRef.current = null;
+    if (!ta || !caret) return;
+    placeCaret(ta, caret.offset, caret.clickY);
+  }, [editing]);
   const canComment = !readOnly && !!draft.trim() && !addComment.isPending;
   const postComment = () => {
     const submitted = draft;
@@ -502,32 +641,34 @@ function DrawerBody({
           </div>
         )}
 
-        {editing === "title" && !readOnly ? (
+        {readOnly ? (
+          <SheetTitle className="mb-[14px] text-[20px] font-[650] leading-[1.25] tracking-[-.02em] [text-wrap:pretty]">
+            {bead.title}
+          </SheetTitle>
+        ) : (
           <>
-            <SheetTitle className="sr-only">Edit {bead.id}</SheetTitle>
-            <input
-              autoFocus
+            <SheetTitle className="sr-only">{bead.title}</SheetTitle>
+            <textarea
+              ref={titleRef}
               aria-label="Title"
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={saveEdit}
+              rows={1}
+              autoFocus={initialAction === "edit"}
+              value={editing === "title" ? titleDraft : bead.title}
+              onFocus={() => startEdit("title")}
+              onChange={(e) => changeTitle(e.target.value)}
+              onBlur={() => {
+                if (!titleDraft.trim()) setTitleDraft(bead.title);
+                stopEdit("title");
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                 e.preventDefault();
-                saveEdit();
+                e.currentTarget.blur();
               }}
               placeholder="Title"
-              className="mb-[14px] w-full rounded-[9px] border border-border bg-[var(--surface-2)] px-[11px] py-[9px] text-[18px] font-[650] leading-[1.25] tracking-[-.02em] text-[var(--text)] outline-none focus:border-[var(--brand)]"
+              className={`mb-[14px] block w-full resize-none overflow-hidden bg-transparent text-[20px] font-[650] leading-[1.25] tracking-[-.02em] text-[var(--text)] outline-none [text-wrap:pretty] focus:ring-1 focus:ring-[var(--brand)] ${editableClass}`}
             />
           </>
-        ) : (
-          <SheetTitle
-            onClick={readOnly ? undefined : editOnClick("title")}
-            title={readOnly ? undefined : "Click to edit"}
-            className={`mb-[14px] text-[20px] font-[650] leading-[1.25] tracking-[-.02em] [text-wrap:pretty] ${readOnly ? "" : editableClass}`}
-          >
-            {bead.title}
-          </SheetTitle>
         )}
 
         <div className="mb-4 grid grid-cols-2 gap-[10px]">
@@ -665,6 +806,7 @@ function DrawerBody({
         )}
 
         <Section>
+          <div onBlur={editing === "description" ? (e) => stopOnBlur("description", e) : undefined}>
           <div className={`${fieldLabel} mb-[6px] flex items-center gap-2`}>
             <span>Description</span>
             {progress.total > 0 && (
@@ -701,18 +843,18 @@ function DrawerBody({
                 onDragOver={drop.onDragOver}
                 onDragLeave={drop.onDragLeave}
               >
-                <MarkdownToolbar textareaRef={descRef} value={descDraft} onChange={setDescDraft} />
+                <MarkdownToolbar textareaRef={descRef} value={descDraft} onChange={changeDesc} />
                 <textarea
                   ref={descRef}
-                  autoFocus
+                  aria-label="Description"
                   value={descDraft}
-                  onChange={(e) => setDescDraft(e.target.value)}
+                  onChange={(e) => changeDesc(e.target.value)}
                   onPaste={drop.onPaste}
                   onKeyDown={(e) => {
-                    // Cmd/Ctrl+Enter saves the edit, mirroring the create modal.
+                    // Cmd/Ctrl+Enter finishes the edit, mirroring the create modal.
                     if (isSubmitKey(e)) {
                       e.preventDefault();
-                      saveEdit();
+                      stopEdit("description");
                       return;
                     }
                     // Formatting shortcuts while the textarea is focused.
@@ -721,13 +863,13 @@ function DrawerBody({
                         e.key === "b" ? bold : e.key === "i" ? italic : e.key === "k" ? link : null;
                       if (fn) {
                         e.preventDefault();
-                        applyTransform(descRef.current, descDraft, setDescDraft, fn);
+                        applyTransform(descRef.current, descDraft, changeDesc, fn);
                       }
                     }
                   }}
                   rows={6}
                   placeholder="Describe this bead…"
-                  className={`w-full resize-y rounded-[10px] border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text)] outline-none ${
+                  className={`block w-full resize-none overflow-hidden rounded-[10px] border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text)] outline-none ${
                     drop.dragOver ? "border-[var(--brand)] ring-1 ring-[var(--brand)]" : "border-border"
                   }`}
                 />
@@ -738,46 +880,28 @@ function DrawerBody({
                 )}
               </div>
               )}
-              <div className="mt-2 flex items-center gap-2">
-                {!isDemo && !previewEdit && (
-                  <>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={drop.pickFiles}
-                    />
-                    <button
-                      onClick={() => fileRef.current?.click()}
-                      className="inline-flex h-8 items-center gap-[6px] rounded-lg border border-border bg-[var(--surface-2)] px-3 text-[12.5px] font-[550] text-[var(--text-2)] hover:bg-[var(--surface-3)]"
-                    >
-                      <Icon name="image" size={14} /> Attach image
-                    </button>
-                  </>
-                )}
-                <span className="flex-1" />
-                <button
-                  onClick={cancelEdit}
-                  className="h-8 rounded-lg border border-border bg-[var(--surface-2)] px-3 text-[12.5px] font-[550] hover:bg-[var(--surface-3)]"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={saveEdit}
-                  disabled={update.isPending}
-                  className="flex h-8 items-center gap-[6px] rounded-lg px-3 text-[12.5px] font-[550] text-white disabled:opacity-50"
-                  style={{ background: "var(--brand)" }}
-                >
-                  <Icon name="check" size={14} /> Save
-                </button>
-              </div>
+              {!isDemo && !previewEdit && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={drop.pickFiles}
+                  />
+                  <button
+                    onClick={() => fileRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-[6px] rounded-lg border border-border bg-[var(--surface-2)] px-3 text-[12.5px] font-[550] text-[var(--text-2)] hover:bg-[var(--surface-3)]"
+                  >
+                    <Icon name="image" size={14} /> Attach image
+                  </button>
+                </div>
+              )}
             </>
           ) : bead.description ? (
             <div
-              onClick={readOnly ? undefined : editOnClick("description")}
-              title={readOnly ? undefined : "Click to edit"}
+              onClick={readOnly ? undefined : (e) => editAtClick("description", e)}
               className={readOnly ? undefined : editableClass}
             >
               <DescriptionContent
@@ -794,12 +918,13 @@ function DrawerBody({
             </div>
           ) : (
             <div
-              onClick={readOnly ? undefined : editOnClick("description")}
+              onClick={readOnly ? undefined : (e) => editAtClick("description", e)}
               className={`rounded-[10px] border border-border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text-3)] ${readOnly ? "" : editableClass}`}
             >
               {readOnly ? "No description." : "No description. Click to add one."}
             </div>
           )}
+          </div>
           {editing !== "description" && !readOnly && <AiAssistPanel bead={bead} />}
         </Section>
 
@@ -1051,43 +1176,27 @@ function DrawerBody({
           <Section>
             <Header icon="list" label="Notes" />
             <textarea
+              ref={notesRef}
               aria-label="Notes"
               value={notesDraft}
-              onChange={(e) => setNotesDraft(e.target.value)}
+              onChange={(e) => changeNotes(e.target.value)}
+              onBlur={(e) => stopOnBlur("notes", e)}
               onKeyDown={(e) => {
                 if (isSubmitKey(e)) {
                   e.preventDefault();
-                  saveEdit();
+                  stopEdit("notes");
                 }
               }}
-              autoFocus
-              rows={12}
+              rows={3}
               placeholder="Updates, decisions, context… (Markdown)"
-              className="w-full resize-y rounded-[10px] border border-border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text)] outline-none focus:border-[var(--brand)]"
+              className="block w-full resize-none overflow-hidden rounded-[10px] border border-border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text)] outline-none focus:border-[var(--brand)]"
             />
-            <div className="mt-2 flex justify-end gap-2">
-              <button
-                onClick={cancelEdit}
-                className="h-8 rounded-lg border border-border bg-[var(--surface-2)] px-3 text-[12.5px] font-[550] hover:bg-[var(--surface-3)]"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={saveEdit}
-                disabled={update.isPending}
-                className="flex h-8 items-center gap-[6px] rounded-lg px-3 text-[12.5px] font-[550] text-white disabled:opacity-50"
-                style={{ background: "var(--brand)" }}
-              >
-                <Icon name="check" size={14} /> Save
-              </button>
-            </div>
           </Section>
         ) : notes ? (
           <Section>
             <Header icon="list" label="Notes" />
             <div
-              onClick={readOnly ? undefined : editOnClick("notes")}
-              title={readOnly ? undefined : "Click to edit"}
+              onClick={readOnly ? undefined : (e) => editAtClick("notes", e)}
               className={readOnly ? undefined : editableClass}
             >
               <DescriptionContent text={notes} projectId={projectId} className={detailContentClass} />
@@ -1098,7 +1207,7 @@ function DrawerBody({
             <Section>
               <Header icon="list" label="Notes" />
               <div
-                onClick={editOnClick("notes")}
+                onClick={(e) => editAtClick("notes", e)}
                 className={`rounded-[10px] border border-border bg-[var(--surface-2)] p-[12px_13px] text-[13.5px] leading-[1.55] text-[var(--text-3)] ${editableClass}`}
               >
                 No notes. Click to add some.

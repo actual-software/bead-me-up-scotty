@@ -57,21 +57,19 @@ try {
   await clickOutside();
   await dialog.waitFor({ state: 'detached' }); // nothing unsaved: closes as before
 
-  // ── Detail drawer: title/description edit ──────────────────────────────────
+  // ── Detail drawer: title edit saves itself ─────────────────────────────────
   await item('alpha').focus();
   await page.keyboard.press('e');
   const titleEdit = page.getByPlaceholder('Title', { exact: true });
-  await titleEdit.fill('Renamed but not saved');
+  await titleEdit.fill('Renamed then dismissed');
+  const saved = page.waitForRequest((req) => req.method() === 'PATCH' && req.url().endsWith('/beads/alpha'));
   await clickOutside();
-  await page.waitForTimeout(300);
-  assert.equal(await dialog.count(), 1, 'an unsaved edit survives an outside click');
-  assert.equal(await titleEdit.inputValue(), 'Renamed but not saved');
-  await dialog.getByTitle('Close', { exact: true }).click();
-  await dialog.waitFor({ state: 'detached' }); // the Close button is deliberate
+  assert.deepEqual((await saved).postDataJSON(), { title: 'Renamed then dismissed' }, 'a stray click saves the typed title');
+  await dialog.waitFor({ state: 'detached' }); // nothing is left unsaved, so it closes
 
-  assert.deepEqual(writes, [], 'nothing was written');
+  assert.deepEqual(writes, ['/api/p/demo/beads/alpha'], 'only the title edit was written');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
 }
-console.log('PASS unsaved dismiss: dirty create dialog and drawer ignore stray outside clicks; Esc/Close and clean forms still close');
+console.log('PASS unsaved dismiss: dirty create dialog and drawer ignore stray outside clicks; Esc/Close and clean forms still close; drawer edits save themselves');
