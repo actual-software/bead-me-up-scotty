@@ -52,7 +52,10 @@ export const demoStore: BeadsStore = {
   },
   async update(id, patch: UpdateInput) {
     const b = find(id);
-    Object.assign(b, patch, { updated_at: nowIso() });
+    const { due, ...rest } = patch;
+    Object.assign(b, rest, { updated_at: nowIso() });
+    // bd stores a due day as midnight UTC and drops the field when cleared.
+    if (due !== undefined) b.due_at = due ? `${due}T00:00:00Z` : null;
     if (patch.status === "closed" && !b.closed_at) b.closed_at = nowIso();
     // Reparenting: mirror bd's semantics (absent = leave alone, "" = detach)
     // and keep the parent-child EDGE in sync with the field. The rest of the UI

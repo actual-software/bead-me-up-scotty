@@ -574,6 +574,18 @@ function DrawerBody({
               </div>
             )}
           </div>
+          <label className="flex flex-col gap-[5px]">
+            <span className={fieldLabel}>Due</span>
+            {/* bd keeps a due day as midnight UTC, so its date part is the day itself. */}
+            <input
+              type="date"
+              aria-label="Due date"
+              disabled={readOnly}
+              className={selectClass}
+              value={bead.due_at ? bead.due_at.slice(0, 10) : ""}
+              onChange={(e) => update.mutate({ id: bead.id, patch: { due: e.target.value } })}
+            />
+          </label>
         </div>
 
         <LabelsField

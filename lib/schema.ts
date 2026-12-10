@@ -186,6 +186,8 @@ export const updateInputSchema = z.object({
    * expressible intent and reparenting impossible to distinguish from a no-op.
    */
   parent: z.string().optional(),
+  /** Due day as YYYY-MM-DD for `bd update --due`; `""` clears it, absent leaves it. */
+  due: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
 });
 export type UpdateInput = z.infer<typeof updateInputSchema>;
 

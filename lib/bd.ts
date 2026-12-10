@@ -212,6 +212,7 @@ export function createBdStore(repoPath: string): BeadsStore {
         // `!== undefined` rather than a truthiness check: `""` is the detach
         // signal, so `if (patch.parent)` would make detaching inexpressible.
         if (patch.parent !== undefined) args.push("--parent", patch.parent);
+        if (patch.due !== undefined) args.push("--due", patch.due);
         // Labels are replace-all. `bd update --set-labels ""` is silently
         // dropped (verified against bd 1.1.0) — an empty value never clears —
         // so the "remove every label" case has to go through --remove-label

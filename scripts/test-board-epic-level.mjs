@@ -1,5 +1,5 @@
 // Board epic level: epics as cards with a child rollup and due date, children kept off that
-// level, and drags still writing status. Uses only intercepted demo fixtures; no project data is
+// level, drags still writing status, and the due date editable in the detail panel. Uses only intercepted demo fixtures; no project data is
 // read or written.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -29,6 +29,7 @@ const beads = [
   bead("loose", "open", "task"),
 ];
 const writes = [];
+const patches = [];
 
 const browser = await chromium.launch();
 let page;
@@ -57,7 +58,13 @@ try {
       writes.push({ id, body });
       return route.fulfill({ json: target ?? {} });
     }
-    return route.fulfill({ json: beads.find((candidate) => path.endsWith(`/beads/${candidate.id}`)) ?? {} });
+    const target = beads.find((candidate) => path.endsWith(`/beads/${candidate.id}`));
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON();
+      patches.push({ id: target?.id, body });
+      if (target && body.due !== undefined) target.due_at = body.due ? `${body.due}T00:00:00Z` : null;
+    }
+    return route.fulfill({ json: target ?? {} });
   });
 
   const card = (id) => page.locator(`[data-keyboard-bead-id="${id}"]`);
@@ -96,6 +103,15 @@ try {
   assert.deepEqual(writes, [{ id: "epic-a", body: writes[0].body }]);
   assert.equal(writes[0].body.status, "in_progress", "dropping an epic on In Progress sets in_progress");
 
+  // The detail panel shows the due day and writes a new one as YYYY-MM-DD.
+  await card("epic-a").getByText("Level epic-a").click();
+  const due = page.getByLabel("Due date");
+  assert.equal(await due.inputValue(), "2026-03-14", "the detail panel shows the stored due day");
+  await due.fill("2026-04-01");
+  await page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
+  assert.deepEqual(patches.at(-1), { id: "epic-a", body: { due: "2026-04-01" } }, "editing the due date sends only that day");
+  await page.keyboard.press("Escape");
+
   // The work-item level is the board as before: no epics, every other item.
   await page.getByRole("button", { name: "Work items", exact: true }).click();
   await card("loose").waitFor();
@@ -104,7 +120,7 @@ try {
   assert.match(page.url(), /level=items/, "the level is kept in the URL");
 
   assert.deepEqual(errors, [], "no page errors");
-  console.log("PASS: epic level shows epics with rollup and due date, keeps children off, and drags write status");
+  console.log("PASS: epic level shows epics with rollup and due date, keeps children off, drags write status, and the detail panel edits the due date");
 } finally {
   await browser.close();
 }
