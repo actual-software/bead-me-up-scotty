@@ -112,22 +112,27 @@ try {
   await page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
   assert.deepEqual(patches.at(-1), { id: "epic-a", body: { due: "2026-04-01" } }, "editing the due date sends only that day");
 
-  // Notes save with the description, and only when they changed: others append daily updates.
-  const edit = page.getByTitle("Edit title, description & notes");
-  const saveAndWait = async () => {
-    const saved = page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await saved;
-  };
-  await edit.click();
-  assert.equal(await page.getByLabel("Notes").inputValue(), "**2026-03-01** kickoff", "the notes editor starts from the saved notes");
-  await page.getByLabel("Notes").fill("**2026-03-01** kickoff\n\n**2026-03-02** scoped");
-  await saveAndWait();
-  assert.equal(patches.at(-1).body.notes, "**2026-03-01** kickoff\n\n**2026-03-02** scoped", "edited notes are saved");
-  await page.getByText("scoped").waitFor();
-  await edit.click();
-  await saveAndWait();
-  assert.equal("notes" in patches.at(-1).body, false, "unchanged notes are not resent");
+  // Clicking a field edits it in place, and Save writes only that field: notes others
+  // appended to meanwhile are never overwritten by an edit to another field.
+  const panel = page.getByRole("dialog");
+  const patched = () =>
+    page.waitForResponse((response) => response.url().endsWith("/beads/epic-a") && response.request().method() === "PATCH");
+  await panel.getByText("kickoff").click();
+  const notes = page.getByLabel("Notes");
+  assert.equal(await notes.inputValue(), "**2026-03-01** kickoff", "clicking the notes opens them for editing");
+  await notes.fill("**2026-03-01** kickoff\n\n**2026-03-02** scoped");
+  let saved = patched();
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await saved;
+  assert.deepEqual(patches.at(-1).body, { notes: "**2026-03-01** kickoff\n\n**2026-03-02** scoped" }, "saving notes sends only the notes");
+  await panel.getByText("scoped").waitFor();
+
+  await panel.getByRole("heading", { name: "Level epic-a" }).click();
+  await page.getByLabel("Title").fill("Renamed epic");
+  saved = patched();
+  await page.getByLabel("Title").press("Enter");
+  await saved;
+  assert.deepEqual(patches.at(-1).body, { title: "Renamed epic" }, "saving the title sends only the title");
   await page.keyboard.press("Escape");
 
   // The work-item level is the board as before: no epics, every other item.
