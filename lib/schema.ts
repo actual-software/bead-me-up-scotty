@@ -127,6 +127,8 @@ export const beadSchema = z
     dependent_count: z.number().optional(),
     comment_count: z.number().optional(),
     parent: z.string().nullable().optional(),
+    /** `bd create/update --due`; an ISO timestamp, or absent. */
+    due_at: z.string().nullable().optional(),
     /**
      * Gate sub-type from `bd gate create --type <t>` (human | timer | gh:run |
      * gh:pr | bead). Present only on issue_type "gate". Preserved here — zod

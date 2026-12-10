@@ -222,6 +222,21 @@ export function childrenCountMap(beads: Bead[]): Map<string, number> {
   return m;
 }
 
+/** Direct children per parent id, and how many of them are closed. */
+export function childProgressMap(beads: Bead[]): Map<string, { done: number; total: number }> {
+  const m = new Map<string, { done: number; total: number }>();
+  for (const b of beads) {
+    for (const d of b.dependencies ?? []) {
+      if (d.type !== "parent-child") continue;
+      const p = m.get(d.depends_on_id) ?? { done: 0, total: 0 };
+      p.total += 1;
+      if (b.status === "closed") p.done += 1;
+      m.set(d.depends_on_id, p);
+    }
+  }
+  return m;
+}
+
 export function childrenOf(epicId: string, beads: Bead[]): Bead[] {
   return beads.filter((b) =>
     (b.dependencies ?? []).some(

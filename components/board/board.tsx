@@ -21,7 +21,7 @@ import { useOrder, useSetOrder } from "@/hooks/use-order";
 import { useBoardPrefs } from "@/hooks/use-board-prefs";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { useUrlState } from "@/hooks/use-url-state";
-import { isBlocked, childrenCountMap } from "@/lib/beads-view";
+import { isBlocked, childProgressMap } from "@/lib/beads-view";
 import { FilterBar } from "@/components/filter-bar";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom } from "@/lib/filters";
 import {
@@ -44,7 +44,7 @@ const pointerFirstCollision: CollisionDetection = (args) => {
 };
 
 export function Board() {
-  const { beads, index, humanAllowlist, openCreate, loading, projectId, readOnly } = useApp();
+  const { beads, index, humanAllowlist, openCreate, loading, projectId, readOnly, meta } = useApp();
   const setStatus = useSetStatus();
   const { data: orderData } = useOrder(projectId);
   const setOrder = useSetOrder(projectId);
@@ -59,7 +59,7 @@ export function Board() {
   const assigneeOptions = React.useMemo(() => assigneeOptionsFrom(beads), [beads]);
   // One pass over all beads, not childrenOf() per card — that would be O(n^2)
   // on a large board.
-  const childCounts = React.useMemo(() => childrenCountMap(beads), [beads]);
+  const childProgress = React.useMemo(() => childProgressMap(beads), [beads]);
   // Time-window filter for the Done column: null = all, else "closed within N days".
   const doneParam = Number(searchParams.get("done"));
   const doneWindow = [7, 28, 90, 365].includes(doneParam) ? doneParam : null;
@@ -75,6 +75,16 @@ export function Board() {
   // Mount-time "now" for the window cutoff — captured once (day-granular, so it
   // needn't tick) and kept out of render to satisfy the no-impure-call rule.
   const [now] = React.useState(() => Date.now());
+  // Which level the board shows: work items (the default; epics have their own
+  // view) or epics alone, as cards whose children roll up into them.
+  // SCOTTY_EPIC_BOARD makes epics the default; ?level= overrides it.
+  const levelParam = searchParams.get("level");
+  const level: "items" | "epics" =
+    levelParam === "epics" || levelParam === "items" ? levelParam : meta?.epicBoard ? "epics" : "items";
+  const setLevel = React.useCallback(
+    (next: "items" | "epics") => updateUrl((params) => params.set("level", next)),
+    [updateUrl],
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -88,11 +98,11 @@ export function Board() {
 
   const matchFilters = React.useCallback(
     (b: Bead) => {
-      if (b.issue_type === "epic") return false;
+      if ((b.issue_type === "epic") !== (level === "epics")) return false;
       if (!showArchived && (b.labels ?? []).includes("archived")) return false;
       return matchesFilters(b, filters, humanAllowlist);
     },
-    [filters, showArchived, humanAllowlist],
+    [filters, showArchived, humanAllowlist, level],
   );
 
   const visible = React.useMemo(() => beads.filter(matchFilters), [beads, matchFilters]);
@@ -201,8 +211,29 @@ export function Board() {
         <div className="mr-1 flex flex-col gap-px">
           <h1 className="m-0 text-base font-[650] tracking-[-.01em]">Board</h1>
           <span className="text-[11.5px] text-[var(--text-3)]">
-            {visible.length} beads · live from <span className="font-mono">bd list</span>
+            {visible.length} {level === "epics" ? "epics" : "beads"} · live from <span className="font-mono">bd list</span>
           </span>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Board level"
+          className="flex h-9 flex-shrink-0 items-center rounded-[9px] border border-border bg-[var(--surface-2)] p-[3px] text-[12.5px]"
+        >
+          {(["epics", "items"] as const).map((l) => (
+            <button
+              key={l}
+              aria-pressed={level === l}
+              onClick={() => setLevel(l)}
+              className={
+                level === l
+                  ? "h-full rounded-[7px] bg-[var(--surface)] px-[10px] font-semibold text-[var(--text)] shadow-sm"
+                  : "h-full rounded-[7px] px-[10px] font-medium text-[var(--text-2)] hover:text-[var(--text)]"
+              }
+            >
+              {l === "epics" ? "Epics" : "Work items"}
+            </button>
+          ))}
         </div>
 
         <FilterBar
@@ -243,7 +274,7 @@ export function Board() {
 
         {!readOnly && (
           <button
-            onClick={() => openCreate()}
+            onClick={() => openCreate(level === "epics" ? { type: "epic" } : undefined)}
             className="flex h-9 flex-shrink-0 items-center gap-[6px] rounded-[9px] px-[14px] text-[13px] font-[550] text-white"
             style={{ background: "var(--brand)", boxShadow: "0 2px 8px -2px var(--brand)" }}
           >
@@ -271,7 +302,7 @@ export function Board() {
                   key={col.id}
                   col={col}
                   cards={cards}
-                  childCounts={childCounts}
+                  childProgress={childProgress}
                   manualSort={boardPrefs.sortMode === "manual"}
                   dropTarget={dropColumn?.id === col.id}
                   control={
@@ -299,7 +330,7 @@ export function Board() {
                 animating the preview toward its old slot would read as a failed move. */}
             <DragOverlay dropAnimation={null}>
               {draggingBead ? (
-                <BeadCardOverlay bead={draggingBead} childCount={childCounts.get(draggingBead.id) ?? 0} />
+                <BeadCardOverlay bead={draggingBead} kids={childProgress.get(draggingBead.id)} />
               ) : null}
             </DragOverlay>
           </DndContext>

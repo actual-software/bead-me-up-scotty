@@ -17,7 +17,7 @@ export interface ColumnDef {
 export function Column({
   col,
   cards,
-  childCounts,
+  childProgress,
   control,
   manualSort = true,
   dropTarget = false,
@@ -25,7 +25,7 @@ export function Column({
   col: ColumnDef;
   cards: Bead[];
   /** id -> number of parent-child children, computed once by the board. */
-  childCounts?: Map<string, number>;
+  childProgress?: Map<string, { done: number; total: number }>;
   control?: React.ReactNode;
   manualSort?: boolean;
   /**
@@ -59,7 +59,7 @@ export function Column({
       >
         <SortableContext items={cards.map((b) => b.id)} strategy={manualSort ? verticalListSortingStrategy : () => null}>
           {cards.map((b) => (
-            <BeadCard key={b.id} bead={b} childCount={childCounts?.get(b.id) ?? 0} />
+            <BeadCard key={b.id} bead={b} kids={childProgress?.get(b.id)} />
           ))}
         </SortableContext>
         {cards.length === 0 && (

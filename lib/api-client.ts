@@ -11,6 +11,7 @@ export interface Meta {
   readOnly?: boolean;
   /** Label prefix (SCOTTY_LANE_PREFIX) that partitions work into Focus-view lane chips. */
   lanePrefix?: string | null;
+  epicBoard?: boolean;
 }
 export interface BeadsResponse {
   beads: Bead[];

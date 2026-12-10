@@ -96,6 +96,12 @@ export function lanePrefix(): string | null {
   return process.env.SCOTTY_LANE_PREFIX || null;
 }
 
+/** SCOTTY_EPIC_BOARD=1 (or true) opens the Board on epics instead of work items. */
+export function epicBoardDefault(): boolean {
+  const v = process.env.SCOTTY_EPIC_BOARD;
+  return v === "1" || v === "true";
+}
+
 function configDir(): string {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
   return path.join(base, "bead-me-up-scotty");

@@ -4,6 +4,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Bead } from "@/lib/schema";
 import { Icon, typeIconName } from "@/components/icons";
+import { CalendarDays } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { CopyableId } from "@/components/copyable-id";
 import { beadOrigin, originTitle } from "@/lib/attribution";
@@ -21,7 +22,9 @@ import {
   checklistProgress,
 } from "@/lib/beads-view";
 
-export function BeadCard({ bead, childCount = 0 }: { bead: Bead; childCount?: number }) {
+type Kids = { done: number; total: number };
+
+export function BeadCard({ bead, kids }: { bead: Bead; kids?: Kids }) {
   const { openDetail, readOnly, selectedBeadId, selectBead } = useApp();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: bead.id,
@@ -56,7 +59,7 @@ export function BeadCard({ bead, childCount = 0 }: { bead: Bead; childCount?: nu
           : "border-border hover:border-[var(--text-3)]"
       }`}
     >
-      <BeadCardFace bead={bead} childCount={childCount} />
+      <BeadCardFace bead={bead} kids={kids} />
     </article>
   );
 }
@@ -66,18 +69,18 @@ export function BeadCard({ bead, childCount = 0 }: { bead: Bead; childCount?: nu
  * keyboard wiring (and no data-keyboard-bead-id), so it never competes with the real
  * card for drops, focus, or selection.
  */
-export function BeadCardOverlay({ bead, childCount = 0 }: { bead: Bead; childCount?: number }) {
+export function BeadCardOverlay({ bead, kids }: { bead: Bead; kids?: Kids }) {
   return (
     <article
       aria-hidden="true"
       className="flex cursor-grabbing flex-col gap-[9px] rounded-[11px] border-2 border-[var(--text-3)] bg-[var(--surface)] p-[11px_12px] shadow-[var(--shadow)]"
     >
-      <BeadCardFace bead={bead} childCount={childCount} preview />
+      <BeadCardFace bead={bead} kids={kids} preview />
     </article>
   );
 }
 
-function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; childCount: number; preview?: boolean }) {
+function BeadCardFace({ bead, kids, preview = false }: { bead: Bead; kids?: Kids; preview?: boolean }) {
   const { index, humanAllowlist } = useApp();
   const o = beadOrigin(bead, humanAllowlist);
   const parent = parentOf(bead, index);
@@ -86,6 +89,7 @@ function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; child
   const depCount = (bead.dependencies ?? []).filter((d) => d.type !== "parent-child").length;
   const commentCount = (bead.comments ?? []).length;
   const checklist = checklistProgress(bead.description);
+  const due = dueInfo(bead);
 
   return (
     <>
@@ -121,6 +125,16 @@ function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; child
           />
           <span>{typeLabel(bead.issue_type)}</span>
         </span>
+        {due && (
+          <span
+            title={`Due ${due.full}`}
+            className="inline-flex items-center gap-[4px] text-[11.5px] font-[550]"
+            style={{ color: due.overdue ? "#ef4444" : "var(--text-2)" }}
+          >
+            <CalendarDays size={12} />
+            {due.short}
+          </span>
+        )}
         {visLabels.map((l) => (
           <span
             key={l}
@@ -199,16 +213,27 @@ function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; child
         {/* Subtask count — distinct from depCount, which deliberately excludes
             parent-child edges. Counted once per render by the board/list, not
             per card, to avoid an O(n^2) scan. */}
-        {childCount > 0 && (
+        {kids && kids.total > 0 && (
           <span
-            title={`${childCount} subtask${childCount === 1 ? "" : "s"}`}
+            title={`${kids.done} of ${kids.total} child item${kids.total === 1 ? "" : "s"} done`}
             className="inline-flex items-center gap-1 rounded-md border border-border bg-[var(--surface-2)] px-[6px] py-px text-[10.5px] font-[550] text-[var(--text-3)]"
           >
             <Icon name="list" size={11} className="flex-shrink-0" />
-            {childCount}
+            {kids.done}/{kids.total}
           </span>
         )}
       </div>
+      {bead.issue_type === "epic" && kids && kids.total > 0 && (
+        <div className="h-[4px] overflow-hidden rounded-full bg-[var(--surface-3)]" aria-hidden>
+          <div
+            className="h-full rounded-full"
+            style={{
+              width: `${Math.round((kids.done / kids.total) * 100)}%`,
+              background: kids.done === kids.total ? "#16a34a" : "var(--brand)",
+            }}
+          />
+        </div>
+      )}
     </>
   );
 }
@@ -262,4 +287,17 @@ export function OriginBadge({
       {withLabel && (human ? "Human" : "Agent")}
     </span>
   );
+}
+
+/** Due date for the card: a short label, the full date, and whether it is past. */
+function dueInfo(bead: Bead): { short: string; full: string; overdue: boolean } | null {
+  if (!bead.due_at) return null;
+  const t = new Date(bead.due_at);
+  if (Number.isNaN(t.getTime())) return null;
+  // Due dates are whole days stored at midnight UTC; show that calendar day.
+  const opts = { timeZone: "UTC" } as const;
+  const short = t.toLocaleDateString(undefined, { ...opts, month: "short", day: "numeric" });
+  const full = t.toLocaleDateString(undefined, { ...opts, year: "numeric", month: "short", day: "numeric" });
+  const endOfDay = t.getTime() + 86_400_000;
+  return { short, full, overdue: bead.status !== "closed" && endOfDay < Date.now() };
 }

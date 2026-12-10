@@ -198,6 +198,10 @@ A shared deployment can also set:
   JPEG, WebP, GIF or SVG).
 - `SCOTTY_HIDE_ISSUE_MENU=1` to remove the sidebar's **Report / request** menu,
   which opens issues on Scotty's GitHub repository.
+- `SCOTTY_EPIC_BOARD=1` to open the Board on **Epics** instead of **Work items**.
+  At the epic level each card is an epic, with its children's progress and its
+  due date; children appear only at the work-item level and in the epic's
+  detail. The switch next to the filters changes level, kept in `?level=`.
 
 ### Read-only viewing
 
