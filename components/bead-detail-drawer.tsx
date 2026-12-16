@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/sheet";
 import { Icon, typeIconName } from "@/components/icons";
 import { OriginBadge, PriorityChip } from "@/components/board/bead-card";
-import { CopyableId } from "@/components/copyable-id";
 import { useApp, type DetailAction } from "@/components/app-context";
 import { useImageDrop } from "@/hooks/use-image-drop";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
@@ -235,6 +234,7 @@ export function BeadDetailDrawer({
   // Set by the body while an edit or comment holds unsaved text, so a stray
   // click outside the drawer keeps it; Esc and the Close button still close.
   const dirtyRef = React.useRef(false);
+  const popupRef = React.useRef<HTMLDivElement>(null);
   return (
     <Sheet
       open={!!openId && !!bead}
@@ -253,6 +253,13 @@ export function BeadDetailDrawer({
     >
       <SheetContent
         data-bead-drawer
+        ref={popupRef}
+        // Focus the panel itself, so the title text box (the first focusable
+        // thing) isn't left looking mid-edit; the "e" shortcut edits it.
+        initialFocus={() =>
+          (initialAction === "edit" && popupRef.current?.querySelector<HTMLElement>('textarea[aria-label="Title"]')) ||
+          popupRef.current
+        }
         showCloseButton={false}
         style={{ width, maxWidth: "96vw" }}
         className="flex gap-0 overflow-hidden border-l border-border bg-[var(--drawer)] p-0"
@@ -591,10 +598,37 @@ function DrawerBody({
             <Icon name="chevron" size={15} className="rotate-90" />
           </IconBtn>
         )}
-        <span className="h-[9px] w-[9px] rounded-full" style={{ background: catColor(bead.status) }} />
-        <CopyableId id={bead.id} className="font-mono text-[13px] text-[var(--text-2)]" />
+        <span className="h-[9px] w-[9px] flex-shrink-0 rounded-full" style={{ background: catColor(bead.status) }} />
+        {readOnly ? (
+          <SheetTitle className="min-w-0 flex-1 text-[17px] font-[650] leading-[1.25] tracking-[-.02em] [text-wrap:pretty]">
+            {bead.title}
+          </SheetTitle>
+        ) : (
+          <>
+            <SheetTitle className="sr-only">{bead.title}</SheetTitle>
+            <textarea
+              ref={titleRef}
+              aria-label="Title"
+              rows={1}
+              autoFocus={initialAction === "edit"}
+              value={editing === "title" ? titleDraft : bead.title}
+              onFocus={() => startEdit("title")}
+              onChange={(e) => changeTitle(e.target.value)}
+              onBlur={() => {
+                if (!titleDraft.trim()) setTitleDraft(bead.title);
+                stopEdit("title");
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                e.currentTarget.blur();
+              }}
+              placeholder="Title"
+              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[17px] font-[650] leading-[1.25] tracking-[-.02em] text-[var(--text)] outline-none [text-wrap:pretty] focus:ring-1 focus:ring-[var(--brand)] ${editableClass}`}
+            />
+          </>
+        )}
         <StatusChip status={bead.status} />
-        <span className="flex-1" />
         <IconBtn title="Copy link" onClick={copyLink}>
           <Icon name="link" size={15} />
         </IconBtn>
@@ -639,36 +673,6 @@ function DrawerBody({
             </span>
             <GateApproval id={bead.id} />
           </div>
-        )}
-
-        {readOnly ? (
-          <SheetTitle className="mb-[14px] text-[20px] font-[650] leading-[1.25] tracking-[-.02em] [text-wrap:pretty]">
-            {bead.title}
-          </SheetTitle>
-        ) : (
-          <>
-            <SheetTitle className="sr-only">{bead.title}</SheetTitle>
-            <textarea
-              ref={titleRef}
-              aria-label="Title"
-              rows={1}
-              autoFocus={initialAction === "edit"}
-              value={editing === "title" ? titleDraft : bead.title}
-              onFocus={() => startEdit("title")}
-              onChange={(e) => changeTitle(e.target.value)}
-              onBlur={() => {
-                if (!titleDraft.trim()) setTitleDraft(bead.title);
-                stopEdit("title");
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                e.currentTarget.blur();
-              }}
-              placeholder="Title"
-              className={`mb-[14px] block w-full resize-none overflow-hidden bg-transparent text-[20px] font-[650] leading-[1.25] tracking-[-.02em] text-[var(--text)] outline-none [text-wrap:pretty] focus:ring-1 focus:ring-[var(--brand)] ${editableClass}`}
-            />
-          </>
         )}
 
         <div className="mb-4 grid grid-cols-2 gap-[10px]">
@@ -1441,7 +1445,7 @@ function StatusChip({ status }: { status: string }) {
   const c = catColor(status);
   return (
     <span
-      className="inline-flex items-center rounded-full px-2 py-px text-[10.5px] font-semibold tracking-[.01em]"
+      className="inline-flex flex-shrink-0 items-center whitespace-nowrap rounded-full px-2 py-px text-[10.5px] font-semibold tracking-[.01em]"
       style={{ color: c, background: `${c}1c`, border: `1px solid ${c}33` }}
     >
       {statusLabel(status)}
